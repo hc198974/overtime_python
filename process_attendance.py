@@ -302,7 +302,7 @@ def calculate_dict_overtime(dict_in_out: dict, emp_id: str, d: str) -> list:
             in_time = None
 
     # ---------------------------------------------------
-    # 支持特殊工号的自定义算法（曲书成在这两天是白班模式）
+    # 支持特殊工号的自定义算法（）
     # if emp_id in ["QB33"]:
     #     if d in ["20260903", "20260904", "20260907", "20260908", "20260909", "20260910", "20260911", "20260914", "20260915", "20260916"]:
     #         try:
@@ -910,6 +910,8 @@ def calculate_36h_truncation(valid_ids: list, dict_used_overtime: dict,
     否则节假日全 pay，剩余预算给休息日，最后给工作日
     """
     for id in valid_ids:
+        if id not in dict_used_overtime:
+            continue
         if not dict_used_overtime[id]:
             continue
 
@@ -1009,6 +1011,8 @@ def calculate_night_truncation(night_ids: list, dict_used_overtime_night: dict,
         处理后的夜班加班数据字典
     """
     for emp_id in night_ids:
+        if emp_id not in dict_used_overtime_night:
+            continue
         entries = dict_used_overtime_night[emp_id]
         if not entries:
             continue
@@ -1150,6 +1154,8 @@ def calculate_main(ids: list, night_ids: list = None) -> None:
     logging.info("开始处理夜班人员数据...")
     dict_used_overtime_night = {}
     for id in night_ids:
+        if id not in dict_overtime_night:
+            continue
         dict_used_overtime_night[id] = []
         for data in dict_overtime_night[id]:
             result1 = [x[0] if isinstance(x, tuple) else x for x in data]

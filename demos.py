@@ -32,7 +32,7 @@ class Crili(object):
     Params:year 四位数年份字符串
     """
 
-    CACHE_TTL_SECONDS = 24 * 3600
+    CACHE_TTL_SECONDS = 7 * 24 * 3600
 
     def __init__(self, year, month):
         self.year = year
