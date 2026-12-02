@@ -32,7 +32,7 @@ class Crili(object):
     Params:year 四位数年份字符串
     """
 
-    CACHE_TTL_SECONDS = 7 * 24 * 3600
+    CACHE_TTL_SECONDS = 3 * 24 * 3600
 
     def __init__(self, year, month):
         self.year = year
@@ -157,27 +157,53 @@ class Crili(object):
             response = requests.get(url, headers=headers, params=payload, timeout=20)
             response.raise_for_status()
             element = etree.HTML(response.text)
-            html = element.xpath('//div[@class="wnrl_riqi"]')
+            html = element.xpath('//div[contains(concat(" ", normalize-space(@class), " "), " wnrl_riqi ")]')
 
             if html and len(html) >= c:
-                # 获取节点属性，优先采用万年历原始判断
-                for i in range(c):
-                    item = html[i].xpath("./a")[0].attrib
-                    if item.get("id") == "wnrl_riqi_id_" + str(i):
-                        temp = datetime.datetime(self.year, self.month, i + 1)
-                        day_key = temp.strftime("%Y%m%d")
-                        if "class" in item:
-                            cls = item["class"]
-                            if cls in ("wnrl_riqi_xiu", "wnrl_riqi_mo"):
-                                result[day_key] = 2
-                            elif cls == "wnrl_riqi_ban":
-                                result[day_key] = 1.5
-                        else:
-                            result[day_key] = 2 if temp.weekday() > 4 else 1.5
+                # 当前万年历页面中每个日期节点可能带有多个 class，且不一定按顺序直接放在前 c 个位置。
+                # 为了兼容新版页面结构，我们按日期 id 解析，并在 class 中判断是否为休息/工作日。
+                for node in html:
+                    a_tag = node.xpath("./a")
+                    if not a_tag:
+                        continue
+                    item = a_tag[0].attrib
+                    node_id = item.get("id")
+                    if not node_id or not node_id.startswith("wnrl_riqi_id_"):
+                        continue
+                    try:
+                        idx = int(node_id.rsplit("_", 1)[1])
+                    except (TypeError, ValueError):
+                        continue
+                    if idx < 0 or idx >= c:
+                        continue
+                    temp = datetime.datetime(self.year, self.month, idx + 1)
+                    day_key = temp.strftime("%Y%m%d")
+                    cls = item.get("class") or ""
+                    cls_set = set(cls.split()) if isinstance(cls, str) else set()
+                    if "wnrl_riqi_xiu" in cls_set or "wnrl_riqi_mo" in cls_set:
+                        result[day_key] = 2
+                    elif "wnrl_riqi_ban" in cls_set:
+                        result[day_key] = 1.5
+                    else:
+                        result[day_key] = 2 if temp.weekday() > 4 else 1.5
             else:
                 raise ValueError("万年历返回数据为空或不完整")
         except Exception as exc:
             logging.warning("万年历接口不可用，自动切换到备用接口：%s", exc)
+
+        # 万年历结果与内置法定节假日（holiday_3x）比对：不一致时以 holiday_3x 为准
+        print(result)
+        holiday_3x_in_month = [k for k in holiday_3x if k in result]
+        print(holiday_3x_in_month)
+        conflicted = [k for k in holiday_3x_in_month if result[k] != 3]
+        if conflicted:
+            logging.info(
+                "万年历结果与内置法定节假日不一致，以 holiday_3x 为准，修正 %d 天：%s",
+                len(conflicted),
+                "、".join(sorted(conflicted)),
+            )
+        for k in holiday_3x_in_month:
+            result[k] = 3
 
         holiday_dates = self._fetch_holiday_dates_from_api()
         if holiday_dates:
@@ -186,8 +212,8 @@ class Crili(object):
                 if d in holiday_dates:
                     result[day_key] = 3
         else:
-            # 保持原有的硬编码兜底，确保 2026 年节假日也能正确识别
-            result.update({k: 3 for k in holiday_3x if k in result})
+            # 备用接口不可用时，节假日已由上面的 holiday_3x 兜底，无需额外处理
+            logging.warning("备用节假日接口不可用，节假日以内置 holiday_3x 结果为准")
 
         if result:
             self._save_cache(result)
